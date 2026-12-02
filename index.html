@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>KUMA50麻雀大会</title>
-<meta name="description" content="KUMA50麻雀大会の卓組み・回戦ごとの結果・総合順位・精算">
+<meta name="description" content="KUMA50麻雀大会の卓組み・回戦ごとの結果・総合順位・賞金">
 <meta name="theme-color" content="#17694a" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1512" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -147,7 +147,7 @@ textarea.in{resize:vertical;font-family:var(--num);font-size:14px;line-height:1.
 .yklist .muted{color:var(--muted);font-size:.84rem}
 .ykform{display:flex;flex-direction:column;gap:10px;background:var(--surface-2);border-radius:10px;padding:12px}
 .ykparts{display:flex;flex-direction:column;gap:6px}
-.ykpart{display:grid;grid-template-columns:minmax(0,1fr) 4.6em auto auto;gap:6px;align-items:center}
+.ykpart{display:grid;grid-template-columns:minmax(0,1fr) 4.6em auto;gap:6px;align-items:center}
 .tgl{appearance:none;font:inherit;font-size:.8rem;font-weight:700;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:4px 10px;cursor:pointer}
 .tgl[aria-pressed="true"]{background:var(--minus);border-color:var(--minus);color:var(--bg)}
 /* ranking & pay */
@@ -202,7 +202,7 @@ const COL={p:'t_players',r:'t_rounds',g:'t_games',c:'t_config'};
 const CONFIGURED=!FIREBASE_CONFIG.apiKey.startsWith('__');
 const TITLE='KUMA50麻雀大会';
 const RULE_DEF={start:25000,ret:30000,uma:[50,10,-10,-30],tobi:10};
-const CFG_DEF={fee:4000,venue:1000,topWin:3000,rate:20,unit:100,shugi:500};
+const CFG_DEF={prize:15000,plusMin:1000,unit:100,bonus:3500};
 const TL='ABCDEFGHIJ';
 const YAKU=['国士無双','四暗刻','大三元','字一色','小四喜','大四喜','緑一色','清老頭','九蓮宝燈','四槓子','天和','地和','四暗刻単騎','国士無双十三面待ち','純正九蓮宝燈'];
 const DOUBLE_YAKU=['大四喜','純正九蓮宝燈','純正九蓮','国士無双十三面待ち','国士無双十三面','国士十三面','四暗刻単騎','四暗刻単騎待ち','スッタン'];
@@ -259,25 +259,14 @@ function yakuParts(y){return Array.isArray(y.yakus)&&y.yakus.length?y.yakus:[{na
 const yakuMult=y=>yakuParts(y).reduce((a,c)=>a+(Number(c.mult)||1),0);
 const multName=m=>m===1?'役満':m===2?'ダブル役満':m===3?'トリプル役満':m+'倍役満';
 function yakuNames(y){return yakuParts(y).map(c=>c.name+((Number(c.mult)||1)>1?'（×'+c.mult+'）':'')).join('＋');}
-/* 祝儀：和了した人に、参加者全員から1人「祝儀額×倍率」ずつ。包が付いた役の分は包の人が全員分を払う */
+/* 役満祝儀：幹事が和了した人に「祝儀額×倍率」を払う（参加者どうしのやり取りはなし） */
 function shugiYen(y,all){
   const pay={};if(!all.includes(y.pid))return pay;
-  const unit=data.cfg.shugi,others=all.filter(o=>o!==y.pid);
-  const add=(id,v)=>{pay[id]=(pay[id]||0)+v;};
-  const paoP=y.pao&&all.includes(y.pao)&&y.pao!==y.pid?y.pao:null;
-  yakuParts(y).forEach(c=>{
-    const u=unit*(Number(c.mult)||1),tot=u*others.length;if(!tot)return;
-    if(c.pao&&paoP)add(paoP,-tot);else others.forEach(o=>add(o,-u));
-    add(y.pid,tot);
-  });
-  return pay;
+  pay[y.pid]=data.cfg.bonus*yakuMult(y);return pay;
 }
 function yakuDesc(y){
-  const parts=yakuParts(y),pp=parts.filter(c=>c.pao),n=data.players.length-1;
-  let t=y.how==='tsumo'?'ツモ':'ロン（放銃：'+esc(pName(y.from))+'）';
-  if(y.pao&&pp.length)t+='・包：'+esc(pName(y.pao));
-  const tot=Object.values(shugiYen(y,data.players.map(p=>p.id))).filter(v=>v>0).reduce((a,b)=>a+b,0);
-  return t+'・祝儀 '+yen(data.cfg.shugi*yakuMult(y))+'×'+n+'人（計'+yen(tot)+'）';
+  const t=y.how==='tsumo'?'ツモ':'ロン（放銃：'+esc(pName(y.from))+'）';
+  return t+'・幹事から祝儀 '+yen(data.cfg.bonus*yakuMult(y));
 }
 
 /* ---------- calculation ---------- */
@@ -334,19 +323,27 @@ function ranking(t){
   const pos={};ord.forEach((id,i)=>{pos[id]=i>0&&cmp(ord[i-1],id)===0?pos[ord[i-1]]:i+1;});
   return {ord,pos,avg};
 }
-/* 還元：1人あたり（参加費−場代）＋スコア×レート。最下位が0円未満・1位が（参加費＋1位の勝ち額）超えにならないようレートを下げる。
-   還元単位で丸め、合計のずれは1位で吸収 */
+/* 賞金：幹事が出す賞金を「最下位とのスコア差」に比例して配る。最下位は0円。
+   プラスの人が最低額に届かないときは最低額にして、残りをほかの人で分け直す。
+   単位に切り捨てたあと、端数の大きい順に1単位ずつ足して合計を賞金ぴったりにする */
 function payouts(t,ord){
-  const c=data.cfg,n=ord.length,base=c.fee-c.venue,cap=c.fee+c.topWin;
-  const pts=ord.map(id=>t[id].pt);
-  const mn=n?Math.min(...pts):0,mx=n?Math.max(...pts):0;
-  let k=c.rate,lim='';
-  if(mn<0&&base/(-mn)<k){k=base/(-mn);lim='low';}
-  if(mx>0&&cap>base&&(cap-base)/mx<k){k=(cap-base)/mx;lim='top';}
-  const pay={};let sum=0;
-  ord.forEach(id=>{const v=Math.round((base+k*t[id].pt)/c.unit)*c.unit;pay[id]=v;sum+=v;});
-  if(n)pay[ord[0]]+=base*n-sum;
-  return {pay,k,lim,base,cap,pool:base*n,venue:c.venue*n,total:c.fee*n};
+  const c=data.cfg,n=ord.length,P=c.prize,fl=c.plusMin,u=c.unit;
+  const pts={};ord.forEach(id=>{pts[id]=t[id].pt;});
+  const mn=n?Math.min(...ord.map(id=>pts[id])):0;
+  const fixed=new Set();let raw={};
+  for(let it=0;it<=n;it++){
+    const rest=ord.filter(id=>!fixed.has(id));
+    const R=P-fl*fixed.size,D=rest.reduce((a,id)=>a+(pts[id]-mn),0);
+    raw={};ord.forEach(id=>{raw[id]=fixed.has(id)?fl:D>0?R*(pts[id]-mn)/D:P/n;});
+    const bad=rest.filter(id=>pts[id]>0&&raw[id]<fl);
+    if(!bad.length||fl*(fixed.size+bad.length)>P)break;
+    bad.forEach(id=>fixed.add(id));
+  }
+  const pay={};let left=P;
+  ord.forEach(id=>{pay[id]=Math.floor(raw[id]/u+1e-9)*u;left-=pay[id];});
+  const cand=ord.some(id=>pts[id]>mn)?ord.filter(id=>pts[id]>mn):ord.slice().sort((a,b)=>((raw[b]-pay[b])-(raw[a]-pay[a]))||(pts[b]-pts[a]));
+  if(cand.length){for(let i=0;left>=u;i=(i+1)%cand.length){pay[cand[i]]+=u;left-=u;}if(left>0)pay[cand[0]]+=left;}
+  return {pay,mn,fixed};
 }
 
 /* ---------- table pairing: rest in turns, then minimize repeated table-mates ---------- */
@@ -426,14 +423,14 @@ function save(mutate,opts){
 
 /* ---------- views ---------- */
 function renderHeader(){
-  const tabs=[['round','回戦'],['rank','順位表'],['pay','精算'],['settings','設定']];
+  const tabs=[['round','回戦'],['rank','順位表'],['pay','賞金'],['settings','設定']];
   const auth=!CONFIGURED?'':canWrite?'<button class="btn ghost sm" data-act="logout" title="この端末の記録モードを終わる">記録モード ✓</button>':'<button class="btn sm" data-act="login-open">記録する</button>';
   return '<header class="top"><div class="wrap"><div class="brand"><h1>'+TITLE+'</h1><span class="stick" aria-hidden="true"><i></i></span><span class="auth">'+auth+'</span></div>'
     +'<nav class="tabs" aria-label="表示切り替え">'+tabs.map(t=>'<button class="tab" data-act="tab" data-tab="'+t[0]+'" aria-current="'+(ui.tab===t[0]?'page':'false')+'">'+t[1]+'</button>').join('')+'</nav></div></header>';
 }
 function noPlayers(){
   return '<div class="empty"><span class="stick big" aria-hidden="true"><i></i></span><p class="e1">まだ参加者がいません</p><p class="e2">参加者を登録すると、回戦ごとの卓組みを自動で作れます。名前はあとから設定タブで変えられます。</p>'
-    +(canWrite?'<button class="btn primary" data-act="setup-players">10人分の枠を作る（1番〜10番）</button>':'')+'</div>';
+    +(canWrite?'<button class="btn primary" data-act="setup-players">8人分の枠を作る（1番〜8番）</button>':'')+'</div>';
 }
 function renderRounds(){
   const w=canWrite===true;
@@ -522,19 +519,16 @@ function yakuArea(mem){
   let h='<span class="lbl">役満</span>';
   if(gYaku.length)h+='<ul class="yklist">'+gYaku.map((y,i)=>'<li><span class="badge yk">'+multName(yakuMult(y))+'</span><b>'+esc(pName(y.pid))+'</b><span>'+esc(yakuNames(y))+'</span><span class="muted">'+yakuDesc(y)+'</span><button type="button" class="btn xs ghost" data-act="yk-del" data-i="'+i+'" aria-label="この役満を取り消す">×</button></li>').join('')+'</ul>';
   if(!ykOpen)return h+'<div><button type="button" class="btn sm" data-act="yk-open">＋ この卓の役満を記録</button></div>';
-  const anyPao=ykParts.some(c=>c.pao);
   const rows=ykParts.map((c,i)=>'<div class="ykpart"><input class="in yk-name" id="yk-name-'+i+'" data-i="'+i+'" list="yk-names" placeholder="'+(i?'字一色':'大三元')+'" autocomplete="off" maxlength="30" value="'+esc(c.name)+'" aria-label="役'+(i+1)+'">'
     +'<select class="in yk-mult" id="yk-mult-'+i+'" data-i="'+i+'" aria-label="倍率">'+[1,2,3].map(m=>'<option value="'+m+'"'+(Number(c.mult)===m?' selected':'')+'>×'+m+'</option>').join('')+'</select>'
-    +'<button type="button" class="tgl" data-act="yk-ppao" data-i="'+i+'" aria-pressed="'+!!c.pao+'" title="この役が包">包</button>'
     +(ykParts.length>1?'<button type="button" class="btn xs ghost" data-act="yk-prm" data-i="'+i+'" aria-label="この役を外す">×</button>':'')+'</div>').join('');
   return h+'<div class="ykform"><div class="grid2">'
     +'<div class="field"><label for="yk-pid">和了した人</label><select class="in" id="yk-pid">'+memberOpts(mem,ykPid||mem[0])+'</select></div>'
     +'<div class="field"><span class="lbl">和了の形</span><div class="seg" role="group" aria-label="和了の形">'+[['tsumo','ツモ'],['ron','ロン']].map(x=>'<button type="button" class="segb" data-act="yk-how" data-v="'+x[0]+'" aria-pressed="'+(ykHow===x[0])+'">'+x[1]+'</button>').join('')+'</div></div>'
     +'<div class="field" id="yk-from-f"'+(ykHow==='ron'?'':' hidden')+'><label for="yk-from">放銃した人</label><select class="in" id="yk-from">'+memberOpts(mem,ykFrom||mem[1])+'</select></div>'
-    +'<div class="field" id="yk-pao-f"'+(anyPao?'':' hidden')+'><label for="yk-pao">包の人</label><select class="in" id="yk-pao">'+memberOpts(mem,ykPaoWho||mem[2])+'</select></div>'
     +'</div><div class="field"><span class="lbl">役（複合したら追加。ダブル役満は×2）</span><div class="ykparts">'+rows+'</div><div><button type="button" class="btn sm ghost" data-act="yk-padd">＋ 複合した役を追加</button></div></div>'
     +'<datalist id="yk-names">'+YAKU.map(y=>'<option value="'+y+'"></option>').join('')+'</datalist>'
-    +'<p class="hint">祝儀は参加者全員から1人'+yen(data.cfg.shugi)+'（ダブル役満は×2）。ツモ・ロンに関係なく全員が払います。包の付いた役の分は、包の人が全員分を払います。数え役満は対象外です。スコアと還元には入りません。</p>'
+    +'<p class="hint">役満が出たら、幹事から和了した人に'+yen(data.cfg.bonus)+'（ダブル役満は×2）。数え役満は対象外です。スコアと賞金には入りません。</p>'
     +'<div class="formfoot"><span class="msg" id="yk-msg"></span><button type="button" class="btn sm ghost" data-act="yk-cancel">やめる</button><button type="button" class="btn sm" data-act="yk-add">この役満を追加</button></div></div>';
 }
 function renderRank(){
@@ -551,19 +545,18 @@ function renderRank(){
 }
 function renderPay(){
   if(!data.players.length)return noPlayers();
-  const t=stats(),{ord,pos}=ranking(t),P=payouts(t,ord),c=data.cfg,n=ord.length;
-  const kTxt=(Math.round(P.k*10)/10).toString();
-  let h='<section><h2>精算</h2><div class="calc">'
-    +'<p>参加費 <b>'+yen(c.fee)+'</b> × '+n+'人 ＝ <b>'+yen(P.total)+'</b>（うち場代 '+yen(P.venue)+'）</p>'
-    +'<p>還元の元手 <b>'+yen(P.pool)+'</b>：1人 '+yen(P.base)+' ＋ 合計スコア × <b>'+kTxt+'円/pt</b></p>'
-    +'<p class="hint">基本レートは'+c.rate+'円/pt。最下位が0円より下、1位が'+yen(P.cap)+'（参加費＋'+yen(c.topWin)+'）より上にならないよう、レートを自動で下げます。'+(P.lim==='top'?'いまは1位の上限に合わせて下げています。':P.lim==='low'?'いまは最下位の0円に合わせて下げています。':'')+c.unit+'円単位で、端数は1位で調整。</p></div>'
-    +'<ol class="list">'+ord.map(id=>{const x=t[id],v=P.pay[id],net=v-c.fee+x.shugi;
-      return '<li class="'+(pos[id]===1?'first':'')+'"><span class="tp">'+pos[id]+'</span><span class="tn">'+esc(pName(id))+'</span><span class="tv">'+yen(v)+'</span>'
-        +'<span class="ts">スコア <b class="'+sc(x.pt)+'">'+fmtPt(x.pt)+'</b>'+(x.shugi?'・祝儀 <b class="'+sc(x.shugi)+'">'+yenS(x.shugi)+'</b>':'')+'・収支 <b class="'+sc(net)+'">'+yenS(net)+'</b></span></li>';}).join('')+'</ol>'
-    +'<p class="hint">還元＝その人に戻る金額。収支＝還元 − 参加費'+(ord.some(id=>t[id].shugi)?' ＋ 祝儀':'')+'。</p></section>';
+  const t=stats(),{ord,pos}=ranking(t),P=payouts(t,ord),c=data.cfg;
+  let h='<section><h2>賞金</h2><div class="calc">'
+    +'<p>賞金 <b>'+yen(c.prize)+'</b>（幹事から）を、最下位とのスコア差に比例して分けます。</p>'
+    +'<p class="hint">最下位は0円。プラスの人は最低'+yen(c.plusMin)+'（場代分）。'+c.unit+'円単位で、合計は必ず'+yen(c.prize)+'。場代は各自でお店に払います。</p></div>'
+    +'<ol class="list">'+ord.map(id=>{const x=t[id],v=P.pay[id];
+      return '<li class="'+(pos[id]===1?'first':'')+'"><span class="tp">'+pos[id]+'</span><span class="tn">'+esc(pName(id))+'</span><span class="tv">'+yen(v+x.shugi)+'</span>'
+        +'<span class="ts">スコア <b class="'+sc(x.pt)+'">'+fmtPt(x.pt)+'</b>・賞金 <b>'+yen(v)+'</b>'+(x.shugi?'・役満祝儀 <b class="plus">+'+yen(x.shugi)+'</b>':'')+(P.fixed.has(id)?'（最低額）':'')+'</span></li>';}).join('')+'</ol>'
+    +'<p class="hint">右の金額＝幹事から受け取る合計（賞金'+(ord.some(id=>t[id].shugi)?'＋役満祝儀':'')+'）。</p></section>';
   const yks=[];
   data.rounds.forEach(r=>r.tables.forEach((m,ti)=>{const g=gameOf(r.id,ti);if(g)(g.yaku||[]).forEach(y=>yks.push({r,ti,y}));}));
-  h+='<section><h3>役満祝儀</h3>'+(yks.length?'<ul class="yklist">'+yks.map(o=>'<li><span class="muted">第'+o.r.no+'回戦 '+TL[o.ti]+'卓</span><span class="badge yk">'+multName(yakuMult(o.y))+'</span><b>'+esc(pName(o.y.pid))+'</b><span>'+esc(yakuNames(o.y))+'</span><span class="muted">'+yakuDesc(o.y)+'</span></li>').join('')+'</ul>':'<p class="hint">まだ役満は出ていません。出たら参加者全員から1人'+yen(c.shugi)+'です。</p>')+'</section>';
+  const tot=ord.reduce((a,id)=>a+t[id].shugi,0);
+  h+='<section><h3>役満祝儀</h3>'+(yks.length?'<ul class="yklist">'+yks.map(o=>'<li><span class="muted">第'+o.r.no+'回戦 '+TL[o.ti]+'卓</span><span class="badge yk">'+multName(yakuMult(o.y))+'</span><b>'+esc(pName(o.y.pid))+'</b><span>'+esc(yakuNames(o.y))+'</span><span class="muted">'+yakuDesc(o.y)+'</span></li>').join('')+'</ul><p class="hint">祝儀の合計 '+yen(tot)+'</p>':'<p class="hint">まだ役満は出ていません。出たら幹事から'+yen(c.bonus)+'（ダブル役満は×2）です。</p>')+'</section>';
   return h;
 }
 function renderSettings(){
@@ -580,7 +573,7 @@ function renderSettings(){
   }else h+='<ol class="help">'+data.players.map(p=>'<li>'+esc(p.name)+'</li>').join('')+'</ol>';
   h+='</section><section><h2>お金のルール</h2>';
   const fld=(id,lab,v,u)=>'<div class="field"><label for="'+id+'">'+lab+'</label><div class="inrow"><input class="in num" id="'+id+'" inputmode="numeric" value="'+v+'"'+(w?'':' disabled')+'><span class="unit">'+u+'</span></div></div>';
-  h+='<div class="grid2">'+fld('c-fee','参加費',c.fee,'円')+fld('c-venue','うち場代',c.venue,'円')+fld('c-top','1位の勝ち額の上限',c.topWin,'円')+fld('c-rate','基本レート',c.rate,'円/pt')+fld('c-unit','還元の単位',c.unit,'円')+fld('c-shugi','役満祝儀（1人あたり）',c.shugi,'円')+'</div>';
+  h+='<div class="grid2">'+fld('c-prize','賞金（幹事から）',c.prize,'円')+fld('c-min','プラスの人の最低額',c.plusMin,'円')+fld('c-unit','賞金の単位',c.unit,'円')+fld('c-bonus','役満祝儀（幹事から）',c.bonus,'円')+'</div>';
   h+='<h2>スコアのルール</h2><div class="grid2">'+fld('r-start','持ち点',r.start,'点')+fld('r-ret','返し',r.ret,'点')+fld('r-u2','2位の順位点',r.uma[1],'')+fld('r-u3','3位の順位点',r.uma[2],'')+fld('r-u4','4位の順位点',r.uma[3],'')+fld('r-tobi','トビ',r.tobi,'')+'</div>'
     +'<p class="hint">1位の順位点は自動（いま '+fmtPt(r.uma[0])+'）。トビは飛んだ人から飛ばした人へ移ります。</p>';
   if(w)h+='<div class="formfoot"><span class="msg" id="c-msg"></span><button class="btn primary" data-act="save-cfg">ルールを保存</button></div>';
@@ -589,8 +582,8 @@ function renderSettings(){
     +'<li><b>トビ</b>：素点がマイナスの人（0点ちょうどは除く）が飛んだ人。飛んだ人 −'+r.tobi+'、飛ばした人 ＋'+r.tobi+'。</li>'
     +'<li><b>総合順位</b>：全回戦の合計スコア。同点はトップ回数 → 平均順位。</li>'
     +'<li><b>卓組み</b>：抜け番は回数の少ない人から順番に。残りの人は、これまで同卓になった回数がなるべく偏らないように組みます。</li>'
-    +'<li><b>還元</b>：1人あたり（参加費 − 場代）＋ 合計スコア × レート。基本レートで計算して、最下位が0円未満、1位が参加費＋'+yen(c.topWin)+'を超えるときは、そこにぴったり届くようレートを下げます。還元の合計は必ず（参加費 − 場代）× 人数。</li>'
-    +'<li><b>役満祝儀</b>：参加者全員から1人'+yen(c.shugi)+'（ダブル役満は×2）。包の付いた役の分は包の人が全員分。スコアと還元には入れず、精算の収支にだけ足します。</li></ul></section>';
+    +'<li><b>賞金</b>：'+yen(c.prize)+'を「自分のスコア − 最下位のスコア」に比例して分けます。最下位は0円。プラスの人が'+yen(c.plusMin)+'に届かないときは'+yen(c.plusMin)+'にして、残りをほかの人で分け直します。'+c.unit+'円単位で、合計はぴったり'+yen(c.prize)+'。</li>'
+    +'<li><b>役満祝儀</b>：幹事から和了した人に'+yen(c.bonus)+'（ダブル役満は×2）。スコアと賞金には入りません。</li></ul></section>';
   h+='<section><h2>データ</h2><p class="hint">全記録をテキスト（JSON）で書き出せます。バックアップや、Claudeに渡して記録を作ってもらうときに使います。</p><div class="formfoot" style="justify-content:flex-start"><button class="btn sm" data-act="copy-json">記録データをコピー</button><button class="btn sm" data-act="dl-json">ファイルで保存</button></div><div id="json-box"></div>';
   if(w){
     h+='<div class="panel"><h3>記録を取り込む</h3><p class="hint">書き出したデータやClaudeが作ったデータを貼り付けます。<b>今の記録はすべて置き換わります。</b></p><textarea class="in" id="imp-text" rows="6" placeholder="{&quot;players&quot;:[…],&quot;rounds&quot;:[…],&quot;games&quot;:[…]}"></textarea>'
@@ -709,7 +702,7 @@ const act={
   tab(b){ui.tab=b.dataset.tab;resetGameForm();pairEdit=null;confirmKey=null;persistUi();render();window.scrollTo(0,0);},
   'setup-players'(){
     if(data.players.length)return;
-    save(d=>{for(let i=1;i<=10;i++)d.players.push({id:'p'+uid()+i,name:i+'番',order:i});},{done:'10人分の枠を作りました。名前は設定タブで変えられます'});
+    save(d=>{for(let i=1;i<=8;i++)d.players.push({id:'p'+uid()+i,name:i+'番',order:i});},{done:'8人分の枠を作りました。名前は設定タブで変えられます'});
   },
   'new-round'(b){
     const ids=playerIds();if(ids.length<4)return toast('卓を組むには4人以上必要です');
@@ -761,12 +754,12 @@ const act={
   'yk-how'(b){ykHow=b.dataset.v;document.querySelectorAll('[data-act="yk-how"]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('#yk-from-f').hidden=ykHow!=='ron';},
   'yk-add'(){
     syncYk();
-    const parts=ykParts.filter(c=>c.name).map(c=>({name:c.name,mult:Number(c.mult)||1,pao:!!c.pao}));
+    const parts=ykParts.filter(c=>c.name).map(c=>({name:c.name,mult:Number(c.mult)||1}));
     if(parts.some(c=>/数え/.test(c.name)))return setMsg('yk-msg','数え役満は祝儀の対象外です','err');
     if(!parts.length)return setMsg('yk-msg','役の名前を入れてください','err');
     const y={pid:ykPid,name:parts.map(c=>c.name).join('＋'),how:ykHow,yakus:parts};
     if(ykHow==='ron'){y.from=ykFrom;if(y.from===y.pid)return setMsg('yk-msg','和了した人と放銃した人が同じです','err');}
-    if(parts.some(c=>c.pao)){y.pao=ykPaoWho;if(y.pao===y.pid)return setMsg('yk-msg','和了した人と包の人が同じです','err');}
+    
     gYaku.push(y);ykOpen=false;ykParts=[];refreshYaku();
   },
   'yk-del'(b){gYaku.splice(Number(b.dataset.i),1);refreshYaku();},
@@ -829,10 +822,9 @@ const act={
   },
   'save-cfg'(){
     const n=id=>parseNum($('#'+id).value);
-    const cfg={fee:n('c-fee'),venue:n('c-venue'),topWin:n('c-top'),rate:n('c-rate'),unit:n('c-unit'),shugi:n('c-shugi')};
+    const cfg={prize:n('c-prize'),plusMin:n('c-min'),unit:n('c-unit'),bonus:n('c-bonus')};
     for(const k in cfg)if(!isFinite(cfg[k])||cfg[k]<0)return setMsg('c-msg','お金のルールを0以上の数字で入れてください','err');
-    if(!(cfg.unit>0))return setMsg('c-msg','還元の単位は1円以上にしてください','err');
-    if(cfg.venue>cfg.fee)return setMsg('c-msg','場代が参加費より大きくなっています','err');
+    if(!(cfg.unit>0))return setMsg('c-msg','賞金の単位は1円以上にしてください','err');
     const start=n('r-start'),ret=n('r-ret'),u=[n('r-u2'),n('r-u3'),n('r-u4')],tobi=n('r-tobi');
     if(!(start>0)||!(ret>0)||u.some(x=>!isFinite(x))||!(tobi>=0))return setMsg('c-msg','スコアのルールを数字で入れてください','err');
     const rule={start,ret,uma:[r1((ret-start)*4/1000-u[0]-u[1]-u[2])].concat(u),tobi};
