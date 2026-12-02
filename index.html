@@ -341,7 +341,7 @@ function payouts(t,ord){
   }
   const pay={};let left=P;
   ord.forEach(id=>{pay[id]=Math.floor(raw[id]/u+1e-9)*u;left-=pay[id];});
-  const cand=ord.some(id=>pts[id]>mn)?ord.filter(id=>pts[id]>mn):ord.slice().sort((a,b)=>((raw[b]-pay[b])-(raw[a]-pay[a]))||(pts[b]-pts[a]));
+  const cand=(ord.some(id=>pts[id]>mn)?ord.filter(id=>pts[id]>mn):ord.slice()).sort((a,b)=>((raw[b]-pay[b])-(raw[a]-pay[a]))||(pts[b]-pts[a]));
   if(cand.length){for(let i=0;left>=u;i=(i+1)%cand.length){pay[cand[i]]+=u;left-=u;}if(left>0)pay[cand[0]]+=left;}
   return {pay,mn,fixed};
 }
