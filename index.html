@@ -539,7 +539,7 @@ function renderRank(){
     +'<p class="hint">合計スコアの順。同点はトップ回数 → 平均順位で決めます。</p>'
     +'<ol class="list">'+ord.map(id=>{const x=t[id],p=pos[id];
       return '<li class="'+(p===1?'first':'')+'"><span class="tp">'+p+'</span><span class="tn">'+esc(pName(id))+'</span><span class="tv '+sc(x.pt)+'">'+fmtPt(x.pt)+'</span>'
-        +'<span class="ts">'+x.games+'半荘・トップ <b>'+x.r[0]+'</b>回・平均順位 <b>'+(x.games?avg(id).toFixed(2):'—')+'</b>'+(x.games?'・'+x.r.map((c,i)=>(i+1)+'位'+c).join(' '):'')+(x.tobi?'・トビ'+x.tobi:'')+(x.yaku?'・役満'+x.yaku:'')+'</span></li>';}).join('')+'</ol></section>';
+        +'<span class="ts">'+x.games+'半荘・トップ <b>'+x.r[0]+'</b>回・平均順位 <b>'+(x.games?avg(id).toFixed(2):'—')+'</b>・連対率 <b>'+(x.games?Math.round((x.r[0]+x.r[1])/x.games*100)+'%':'—')+'</b>'+(x.games?'・'+x.r.map((c,i)=>(i+1)+'位'+c).join(' '):'')+(x.tobi?'・トビ'+x.tobi:'')+(x.yaku?'・役満'+x.yaku:'')+'</span></li>';}).join('')+'</ol></section>';
   void rounds;
   return h;
 }
