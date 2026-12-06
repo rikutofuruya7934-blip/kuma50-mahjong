@@ -215,7 +215,7 @@ let data={players:[],rounds:[],games:[],cfg:normCfg(),rule:normRule()};
 const raw={players:new Map(),rounds:new Map(),games:new Map(),config:null};
 const loadedParts=new Set();let loaded=false,loadError='';
 function compose(){
-  const players=[...raw.players.entries()].map(([id,v])=>({id,name:String(v.name||''),order:typeof v.order==='number'?v.order:0})).sort((a,b)=>a.order-b.order||a.name.localeCompare(b.name));
+  const players=[...raw.players.entries()].map(([id,v])=>({id,name:String(v.name||''),order:typeof v.order==='number'?v.order:0,out:!!v.out})).sort((a,b)=>a.order-b.order||a.name.localeCompare(b.name));
   const rounds=[...raw.rounds.entries()].map(([id,v])=>({id,no:v.no||0,created:v.created||0,tables:(v.tables||[]).map(t=>Array.isArray(t.p)?t.p.slice():[]),rest:Array.isArray(v.rest)?v.rest.slice():[]})).sort((a,b)=>a.no-b.no);
   const games=[...raw.games.entries()].map(([id,v])=>{const g=clone(v);g.id=id;return g;});
   const c=raw.config||{};
@@ -382,7 +382,7 @@ function makePairing(ids,exclude){
 function stable(v){if(Array.isArray(v))return '['+v.map(stable).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}';return JSON.stringify(v);}
 function flatten(d){
   const m=new Map();
-  d.players.forEach((p,i)=>m.set(COL.p+'/'+p.id,{name:p.name,order:typeof p.order==='number'?p.order:i}));
+  d.players.forEach((p,i)=>m.set(COL.p+'/'+p.id,Object.assign({name:p.name,order:typeof p.order==='number'?p.order:i},p.out?{out:true}:{})));
   d.rounds.forEach(r=>m.set(COL.r+'/'+r.id,{no:r.no,created:r.created||0,tables:r.tables.map(p=>({p})),rest:r.rest}));
   d.games.forEach(g=>{const x=clone(g);delete x.id;m.set(COL.g+'/'+g.id,x);});
   m.set(COL.c+'/main',{cfg:clone(d.cfg),rule:clone(d.rule)});
@@ -440,12 +440,12 @@ function renderRounds(){
   let h='';
   if(w){
     const nextNo=(cur?cur.no:0)+1;
-    if(data.players.length<4)h+='<p class="notice">卓を組むには4人以上必要です。</p>';
+    if(playerIds().length<4)h+='<p class="notice">卓を組むには4人以上必要です。</p>';
     else if(!cur||roundDone(cur))h+='<div class="nextbox"><p>'+(cur?'第'+cur.no+'回戦の記録がそろいました。':'大会スタート！')+'第'+nextNo+'回戦の卓組みを作ります。抜け番は順番に回し、同じ人と同卓になる回数がなるべく偏らないように組みます。</p><button class="btn primary wide" data-act="new-round">第'+nextNo+'回戦の卓組みを作る</button></div>';
   }
   if(!cur)return h+(w?'':'<div class="empty"><p class="e1">まだ卓組みがありません</p><p class="e2">記録係が卓組みを作ると、ここに出ます。</p></div>');
   h+=roundCard(cur,true);
-  if(w&&!roundDone(cur)&&data.players.length>=4)h+='<div class="formfoot" style="justify-content:flex-start"><button class="btn sm ghost" data-act="new-round" data-force="1">記録を待たずに第'+(cur.no+1)+'回戦の卓組みを作る</button></div>';
+  if(w&&!roundDone(cur)&&playerIds().length>=4)h+='<div class="formfoot" style="justify-content:flex-start"><button class="btn sm ghost" data-act="new-round" data-force="1">記録を待たずに第'+(cur.no+1)+'回戦の卓組みを作る</button></div>';
   if(rs.length>1)h+='<div class="past"><section><h2>これまでの回戦</h2></section></div>'+rs.slice(1).map(r=>roundCard(r,false)).join('');
   return h;
 }
@@ -538,7 +538,7 @@ function renderRank(){
   let h='<section><div class="sechead"><h2>総合順位</h2><span class="period">'+(data.rounds.length?'第'+data.rounds[data.rounds.length-1].no+'回戦まで・':'')+games+'卓分</span></div>'
     +'<p class="hint">合計スコアの順。同点はトップ回数 → 平均順位で決めます。</p>'
     +'<ol class="list">'+ord.map(id=>{const x=t[id],p=pos[id];
-      return '<li class="'+(p===1?'first':'')+'"><span class="tp">'+p+'</span><span class="tn">'+esc(pName(id))+'</span><span class="tv '+sc(x.pt)+'">'+fmtPt(x.pt)+'</span>'
+      return '<li class="'+(p===1?'first':'')+'"><span class="tp">'+p+'</span><span class="tn">'+esc(pName(id))+(data.players.some(p=>p.id===id&&p.out)?' <span class="tag sh">帰宅</span>':'')+'</span><span class="tv '+sc(x.pt)+'">'+fmtPt(x.pt)+'</span>'
         +'<span class="ts">'+x.games+'半荘・トップ <b>'+x.r[0]+'</b>回・平均順位 <b>'+(x.games?avg(id).toFixed(2):'—')+'</b>・連対率 <b>'+(x.games?Math.round((x.r[0]+x.r[1])/x.games*100)+'%':'—')+'</b>'+(x.games?'・'+x.r.map((c,i)=>(i+1)+'位'+c).join(' '):'')+(x.tobi?'・トビ'+x.tobi:'')+(x.yaku?'・役満'+x.yaku:'')+'</span></li>';}).join('')+'</ol></section>';
   void rounds;
   return h;
@@ -566,10 +566,10 @@ function renderSettings(){
   if(!data.players.length)h+=noPlayers();
   else if(w){
     h+='<ul class="plist">'+data.players.map((p,i)=>{const ck=confirmKey==='p:'+p.id;return '<li class="prow"><span class="no">'+(i+1)+'</span><input class="in pn" id="pn-'+p.id+'" value="'+esc(p.name)+'" maxlength="20" aria-label="'+(i+1)+'人目の名前" autocomplete="off">'
-      +(used(p.id)?'<span></span>':'<button class="btn sm '+(ck?'danger':'ghost')+'" data-act="del-player" data-pid="'+p.id+'">'+(ck?'消す':'削除')+'</button>')+'</li>';}).join('')+'</ul>'
+      +(used(p.id)?'<button class="btn sm'+(p.out?' danger-o':'')+'" data-act="toggle-out" data-pid="'+p.id+'">'+(p.out?'帰宅（戻す）':'帰宅にする')+'</button>':'<button class="btn sm '+(ck?'danger':'ghost')+'" data-act="del-player" data-pid="'+p.id+'">'+(ck?'消す':'削除')+'</button>')+'</li>';}).join('')+'</ul>'
       +'<div class="formfoot"><span class="msg" id="pn-msg"></span><button class="btn primary" data-act="save-names">名前を保存</button></div>'
       +'<div class="addname"><input class="in" id="p-new" placeholder="参加者を追加" maxlength="20" autocomplete="off"><button class="btn sm" data-act="add-player">追加</button></div><p class="msg" id="p-msg"></p>'
-      +'<p class="hint">卓組みに入ったことがある人は削除できません（名前の変更はいつでもOK）。</p>';
+      +'<p class="hint">卓組みに入ったことがある人は削除できません（名前の変更はいつでもOK）。途中で帰った人は「帰宅にする」と、次の卓組みから外れます。それまでの成績と賞金はそのまま残ります。</p>';
   }else h+='<ol class="help">'+data.players.map(p=>'<li>'+esc(p.name)+'</li>').join('')+'</ol>';
   h+='</section><section><h2>お金のルール</h2>';
   const fld=(id,lab,v,u)=>'<div class="field"><label for="'+id+'">'+lab+'</label><div class="inrow"><input class="in num" id="'+id+'" inputmode="numeric" value="'+v+'"'+(w?'':' disabled')+'><span class="unit">'+u+'</span></div></div>';
@@ -697,7 +697,7 @@ const newYkPart=()=>({name:'',mult:1,pao:false,auto:true});
 function resetGameForm(){openKey=null;gKind=kindPref();gTobi=[];gYaku=[];ykOpen=false;ykHow='tsumo';ykParts=[];ykPid=ykFrom=ykPaoWho=null;mismatchArmed=false;}
 
 /* ---------- actions ---------- */
-function playerIds(){return data.players.map(p=>p.id);}
+function playerIds(){return data.players.filter(p=>!p.out).map(p=>p.id);}
 const act={
   tab(b){ui.tab=b.dataset.tab;resetGameForm();pairEdit=null;confirmKey=null;persistUi();render();window.scrollTo(0,0);},
   'setup-players'(){
@@ -815,6 +815,10 @@ const act={
     if(data.players.some(p=>p.name===name))return setMsg('p-msg','同じ名前の人がいます','err');
     const order=(data.players.length?Math.max(...data.players.map(p=>p.order||0)):0)+1;
     save(d=>{d.players.push({id:'p'+uid(),name,order});},{done:name+' を追加しました'});
+  },
+  'toggle-out'(b){
+    const id=b.dataset.pid,p=data.players.find(x=>x.id===id);if(!p)return;const out=!p.out;
+    save(d=>{const x=d.players.find(y=>y.id===id);if(out)x.out=true;else delete x.out;},{done:p.name+(out?' を帰宅にしました（次の卓組みから外れます）':' を卓組みに戻しました')});
   },
   'del-player'(b){
     const id=b.dataset.pid,key='p:'+id;if(confirmKey!==key){confirmKey=key;render({keep:true});return;}
