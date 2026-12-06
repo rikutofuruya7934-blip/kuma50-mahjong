@@ -358,7 +358,12 @@ function history(exclude){
 function makePairing(ids,exclude){
   const h=history(exclude),T=Math.floor(ids.length/4),R=ids.length-4*T;
   const rnd=new Map(ids.map(id=>[id,Math.random()]));
-  const restOrd=ids.slice().sort((a,b)=>((h.rest[a]||0)-(h.rest[b]||0))||((h.lastRest[a]||0)-(h.lastRest[b]||0))||(rnd.get(a)-rnd.get(b)));
+  /* 直前の回戦で抜け番だった人は、必ず打つ側に入れる */
+  const ex=exclude?data.rounds.find(r=>r.id===exclude):null;
+  const before=data.rounds.filter(r=>r.id!==exclude&&(!ex||r.no<ex.no)).sort((a,b)=>b.no-a.no)[0];
+  const prevRest=new Set(before?before.rest:[]);
+  const pr=id=>prevRest.has(id)?1:0;
+  const restOrd=ids.slice().sort((a,b)=>(pr(a)-pr(b))||((h.rest[a]||0)-(h.rest[b]||0))||((h.lastRest[a]||0)-(h.lastRest[b]||0))||(rnd.get(a)-rnd.get(b)));
   const rest=restOrd.slice(0,R),play=ids.filter(id=>!rest.includes(id));
   const tcost=m=>{let c=0;for(let i=0;i<m.length;i++)for(let j=i+1;j<m.length;j++){const v=h.pc(m[i],m[j]);c+=v*v;}return c;};
   let best=null,bestC=Infinity;
